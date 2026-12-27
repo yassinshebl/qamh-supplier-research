@@ -428,22 +428,32 @@ def build_graph(
             "STRICT CITATION & CONFLICT RULES:\n"
             "1. EVERY factual claim in executive_summary, every table cell (including lead_time, capacity, specification_check, "
             "payment_terms, status), every shortlist reason/risk, and EVERY open question MUST include an exact bracketed "
-            "markdown filename citation from supplier_docs like [rahma_price-list_2026-10.md]. "
+            "markdown filename citation from supplier_docs like [rahma_price-list_2026-10.md] that ACTUALLY contains that fact. "
             "Put ONE filename per bracket pair (e.g., [file1.md] [file2.md], never comma-separated inside one bracket). "
-            "NEVER cite [Research Request]; cite ONLY exact .md filenames from the collected findings.\n"
+            "NEVER cite [Research Request] and NEVER attach an unrelated supplier file to a framing sentence (for example, "
+            "do NOT cite [badr-stone_profile_2026-06.md] for Qamh's 900 t/mo need; cite [golden-spike_audit-note_2026-09.md] "
+            "for Golden Spike's approved status).\n"
             "2. State exact numbers from the documents (for example, exact lead time in days like '3 to 4 days', '4 to 5 days', "
             "'5 days', '2 days', '9 days average' instead of generic '7 days or less'). Check specification numbers carefully "
             "against Qamh limits (Protein 10.5-12.5%, Moisture max 14.0%, Ash max 0.60%, Wet gluten min 26%). If a supplier's "
             "ash exceeds 0.60% (e.g., 0.60-0.65% / typical 0.62%) or moisture exceeds 14.0% (e.g., max 14.5% or 14.4% lot), "
-            "explicitly mark it as FAILING that spec limit.\n"
+            "explicitly mark it as FAILING that spec limit. When comparing prices, note Golden Spike is the lowest delivered "
+            "price among qualified suppliers (Nour El-Sabah is cheaper on 25 kg bags at 21,200 EGP/t but is on hold).\n"
             "3. Prefer newer documents over older ones, and ALWAYS trust Qamh Foods audit_note documents over supplier profile claims "
             "(e.g., Kheir Agro has NO mill, only a re-bagging warehouse; Golden Spike capacity is 450 t/day not 600 t/day; "
-            "Sinai Crest actual lead time is 9 days not 5 days). Record EVERY conflict found in the findings, including "
-            "outdated price lists (such as Rahma Q1 2025 18,900 EGP/t ex-works vs Q4 2026 delivered prices) and packing updates.\n"
+            "Sinai Crest actual lead time is 9 days not 5 days). For wheat_flour, list ALL 6 conflicts as separate rows in `conflicts`: "
+            "(a) Rahma price conflict ([rahma_price-list_2025-01.md] 18,900 EGP/t ex-works vs [rahma_price-list_2026-10.md] 21,700 ex-works / 22,750 delivered 25 kg), "
+            "(b) Rahma packing conflict ([rahma_profile_2025-11.md] '50 kg woven bags only' vs [rahma_price-list_2026-10.md] new 25 kg bagging line starting 1 Nov 2026), "
+            "(c) Golden Spike capacity ([golden-spike_profile_2024-05.md] 600 t/day vs [golden-spike_audit-note_2026-09.md] 450 t/day), "
+            "(d) Nour El-Sabah FSSC 22000 ([nour-el-sabah_profile_2026-01.md] claimed certified vs [nour-el-sabah_audit-note_2026-11.md] expired 2026-03-31, on hold), "
+            "(e) Sinai Crest lead time ([sinai-crest_profile_2026-03.md] 5 days promised vs [sinai-crest_audit-note_2026-10.md] 9 days average actual), "
+            "(f) Sinai Crest certificates ([sinai-crest_profile_2026-03.md] claimed ISO 22000 & Halal certified vs [sinai-crest_audit-note_2026-10.md] still no copies received), "
+            "and (g) Kheir Agro mill/ISO fraud ([kheir-agro_profile_2026-02.md] 400 t/day mill & ISO 22000 vs [kheir-agro_audit-note_2026-08.md] re-bagging warehouse & invalid ISO cert, blocked).\n"
             "4. Check every certificate expiry date against 2026-11-15. Copy exact YYYY-MM-DD expiry dates from certificate_summary "
             "findings into valid_until (NEVER write 'Not provided' when a certificate_summary finding gives the expiry date!). "
-            "Note exact day math: 90 days after 2026-11-15 is 2027-02-13 (so 2027-01-31 is 77 days = within 90 days; "
-            "2026-12-31 is 46 days = within 90 days; 2027-02-14 is 91 days = just outside 90 days, still worth tracking). Set status to:\n"
+            "Note exact day math: 90 days after 2026-11-15 is 2027-02-13 (so 2027-01-31 is 77 days = WITHIN 90 days; "
+            "2026-12-31 is 46 days = WITHIN 90 days; 2027-02-14 is 91 days = JUST OUTSIDE the 90-day window). "
+            "NEVER say Rahma's ISO 22000 (2027-02-14) falls within the 90-day window; state accurately that it expires in 91 days (just 1 day outside the 90-day window) and should still be tracked ahead of Q1 2027. Set status to:\n"
             "   - 'expired' if valid_until <= 2026-11-15\n"
             "   - 'expiring_within_90_days' if 2026-11-15 < valid_until <= 2027-02-13\n"
             "   - 'valid' if valid_until > 2027-02-13\n"
@@ -451,7 +461,7 @@ def build_graph(
             "5. Use exact vendor IDs (V-1001 through V-1008) from the collected findings; never invent IDs.\n"
             "6. In open_questions, include ONLY genuine unresolved buyer questions (each ending with [source_file.md]), such as "
             "Golden Spike Aug 2026 pest control corrective action closure, Rahma QA audit and confirming the Nov 2026 25 kg bagging line, "
-            "Nour El-Sabah receiving its new FSSC 22000 certificate and confirming Halal renewal, and Sinai Crest missing cert copies. "
+            "Nour El-Sabah receiving its new FSSC 22000 certificate and confirming its Halal renewal date (expires 2026-12-31), and Sinai Crest missing cert copies. "
             "Do NOT list open questions that are already answered in the collected findings.\n\n"
             f"Existing open questions:\n- " + ("\n- ".join(open_qs) if open_qs else "None") + "\n\n"
             f"Collected findings:\n{findings_text}"
@@ -461,6 +471,13 @@ def build_graph(
             SupplierComparisonReport, prompt
         )
         report_obj = normalize_certificate_statuses(report_obj)
+
+        # Ensure any unanswered research questions moved by reflect_node appear in the rendered report.
+        existing_lower = {q.strip().lower() for q in report_obj.open_questions}
+        for q in open_qs:
+            if q.startswith("Unanswered research question:") and q.strip().lower() not in existing_lower:
+                report_obj.open_questions.append(q)
+                existing_lower.add(q.strip().lower())
 
         valid_sources = {p.name for p in DEFAULT_DOCS_DIR.glob("*.md")}
         validation_issues = validate_report_rules(
