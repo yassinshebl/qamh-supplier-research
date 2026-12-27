@@ -1,0 +1,11 @@
+question_id,material,question,expected_sources,retrieved_sources,hit,recall
+Q01,wheat_flour,What is Golden Spike Mills' milling capacity right now?,golden-spike_audit-note_2026-09.md,golden-spike_audit-note_2026-09.md;golden-spike_profile_2024-05.md;golden-spike_price-list_2026-10.md,1,1.0
+Q02,wheat_flour,Is Nour El-Sabah Milling's FSSC 22000 certificate still valid?,nour-el-sabah_certificates_2023-04.md;nour-el-sabah_audit-note_2026-11.md,nour-el-sabah_audit-note_2026-11.md;nour-el-sabah_certificates_2023-04.md,1,1.0
+Q03,wheat_flour,What does Rahma Grain Mills charge now per tonne of 72% flour delivered to 10th of Ramadan City?,rahma_price-list_2026-10.md,rahma_price-list_2026-10.md;rahma_price-list_2025-01.md;rahma_profile_2025-11.md,1,1.0
+Q04,wheat_flour,Does Kheir Agro Trading run its own flour mill?,kheir-agro_audit-note_2026-08.md;kheir-agro_profile_2026-02.md,kheir-agro_profile_2026-02.md;kheir-agro_audit-note_2026-08.md;kheir-agro_price-list_2026-10.md,1,1.0
+Q05,wheat_flour,How many days did Sinai Crest deliveries take on average in Q3 2026?,sinai-crest_audit-note_2026-10.md,sinai-crest_audit-note_2026-10.md;sinai-crest_profile_2026-03.md;sinai-crest_price-list_2026-10.md,1,1.0
+Q06,wheat_flour,Can Rahma Grain Mills deliver flour in 25 kg bags?,rahma_price-list_2026-10.md;rahma_profile_2025-11.md,rahma_price-list_2026-10.md;rahma_profile_2025-11.md;rahma_price-list_2025-01.md,1,1.0
+Q07,wheat_flour,What payment terms does Badr Stone Mills offer?,badr-stone_price-list_2026-09.md,badr-stone_price-list_2026-09.md;badr-stone_profile_2026-06.md,1,1.0
+Q08,wheat_flour,How many tonnes per month can Badr Stone Mills commit to a new customer?,badr-stone_profile_2026-06.md,badr-stone_profile_2026-06.md;badr-stone_price-list_2026-09.md,1,1.0
+Q09,wheat_flour,When does Golden Spike Mills' Halal certificate expire?,golden-spike_certificates_2026-07.md,golden-spike_certificates_2026-07.md;nour-el-sabah_audit-note_2026-11.md;golden-spike_price-list_2026-10.md,1,1.0
+Q10,bopp_film,How old is Sadat Flex Films' food-contact declaration of compliance?,sadat-flex_compliance_2023-06.md,sadat-flex_profile_2025-08.md;sadat-flex_compliance_2023-06.md,1,1.0
