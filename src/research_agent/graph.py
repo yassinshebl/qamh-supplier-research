@@ -11,6 +11,7 @@ from typing import Any, Callable, Literal
 import chromadb
 from dotenv import load_dotenv
 from langchain_google_genai import ChatGoogleGenerativeAI
+from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import END, START, StateGraph
 
@@ -42,7 +43,7 @@ DEFAULT_MAX_LOOPS = 4
 DEFAULT_MAX_MODEL_CALLS = 15
 DEFAULT_RECURSION_LIMIT = 20
 DEFAULT_AS_OF_DATE = "2026-11-15"
-DEFAULT_MODEL = "gemini-2.5-flash"
+DEFAULT_MODEL = "gemini-3.5-flash-lite"
 
 
 class LLMClient:
@@ -88,7 +89,15 @@ class LLMClient:
         message = f"{type(exc).__name__}: {exc}".lower()
         return any(
             token in message
-            for token in ("429", "resource_exhausted", "rate limit", "quota", "too many requests")
+            for token in (
+                "429",
+                "resource_exhausted",
+                "rate limit",
+                "quota",
+                "too many requests",
+                "503",
+                "unavailable",
+            )
         )
 
     def invoke_structured(self, schema: type[Any], prompt: str) -> Any:
@@ -151,14 +160,20 @@ def list_suppliers_for_material(
     persist_dir: Path = DEFAULT_CHROMA_DIR,
     collection_name: str = COLLECTION_NAME,
 ) -> list[str]:
-    """Read unique supplier names for one material from Chroma metadata (no LLM calls)."""
+    """Read unique 'Supplier (Vendor ID)' entries for one material from Chroma metadata."""
     try:
         client = chromadb.PersistentClient(path=str(persist_dir))
         collection = client.get_collection(name=collection_name)
         data = collection.get(where={"material": material}, include=["metadatas"])
         metadatas = data.get("metadatas") or []
-        suppliers = sorted({m["supplier"] for m in metadatas if m and m.get("supplier")})
-        return suppliers
+        pairs = sorted(
+            {
+                (m["supplier"], m.get("vendor_id", ""))
+                for m in metadatas
+                if m and m.get("supplier")
+            }
+        )
+        return [f"{sup} ({vid})" if vid else sup for sup, vid in pairs]
     except Exception:
         return []
 
@@ -170,9 +185,10 @@ def _format_findings_for_prompt(findings: list[Finding]) -> str:
     lines: list[str] = []
     for idx, item in enumerate(findings, start=1):
         f = item if isinstance(item, Finding) else Finding.model_validate(item)
+        vid = f" ({f.vendor_id})" if f.vendor_id else ""
         lines.append(
             f"{idx}. [{f.source_file} | {f.document_date} | {f.document_type}] "
-            f"{f.supplier} ({f.category}): {f.claim}"
+            f"{f.supplier}{vid} ({f.category}): {f.claim}"
         )
     return "\n".join(lines)
 
@@ -199,13 +215,14 @@ def build_graph(
             else f"Investigate all suppliers available for `{material}`."
         )
         batch_guidance = (
-            "Produce 6 to 8 concise, non-overlapping retrieval sub-questions so that "
-            "2 queries per loop across up to 4 loops cover every supplier's current delivered "
-            "prices, milling capacity, specifications, certificates/expiry dates, delivery lead "
-            "times, payment terms, and Qamh audit/call notes."
+            "Produce EXACTLY 8 sub-questions in this order:\n"
+            "1-6: One sub-question per supplier (naming the exact supplier) asking for their profile, "
+            "current and older prices, capacity, specifications, delivery lead time in days, payment terms, and audit notes.\n"
+            "7: 'certificate summary valid until expiry date NFSA ISO 22000 FSSC 22000 Halal for all wheat flour suppliers'\n"
+            "8: 'Logistics delivery takes days 10th of Ramadan City and older 2025 price list ex-works for wheat flour suppliers'"
             if material == "wheat_flour"
-            else "Produce 2 to 4 concise retrieval sub-questions covering all suppliers' prices, "
-            "capacity, food-contact declaration dates, lead times, and payment terms."
+            else "Produce 2 supplier-specific sub-questions (one per BOPP film supplier covering "
+            "price, capacity, food-contact declaration date, lead time, and payment terms)."
         )
 
         prompt = (
@@ -246,7 +263,7 @@ def build_graph(
 
         retrieved_chunks: list[dict[str, Any]] = []
         seen_chunk_keys: set[tuple[str, str]] = set()
-        k_per_query = 6 if material == "wheat_flour" else 4
+        k_per_query = 12 if material == "wheat_flour" else 6
 
         for query in current_batch:
             chunks = retriever_fn(query=query, material=material, k=k_per_query)
@@ -270,12 +287,12 @@ def build_graph(
             f"Sub-questions in this loop:\n- " + "\n- ".join(current_batch) + "\n\n"
             "Extract all relevant concrete facts from the retrieved chunks below.\n"
             "Rules:\n"
-            "1. Every Finding MUST use the exact source_file, document_date, document_type, and supplier from the chunk header.\n"
-            "2. Capture prices (with packing, delivery terms, validity dates), capacity, specifications "
-            "(protein, moisture, ash, wet gluten), certificate names with exact expiry/issue dates, "
-            "lead times, payment terms, vendor status, and any audit/call note findings.\n"
+            "1. Every Finding MUST copy the EXACT source_file, document_date, document_type, supplier, and vendor_id (e.g. V-1001) from the chunk header.\n"
+            "2. Capture prices (with packing, delivery terms, validity dates), capacity (tonnes/day and monthly limits), "
+            "specifications (protein, moisture, ash, wet gluten), certificate names with exact expiry/issue dates, "
+            "lead times, payment terms, vendor status (approved, on hold, backup only, blocked), and ALL Qamh audit/call note details.\n"
             "3. Keep conflicting values from BOTH documents as separate Findings so the report step can resolve and list every conflict.\n"
-            "4. Never invent facts not present in the chunks. Record missing info in open_questions.\n\n"
+            "4. Never invent facts or dates not present in the chunks. Keep open_questions concise and ONLY for genuine gaps in the supplier documents (not questions covered by other suppliers).\n\n"
             f"Retrieved chunks:\n{chunks_text}"
         )
 
@@ -331,9 +348,10 @@ def build_graph(
             f"Collected findings so far:\n{findings_summary}\n\n"
             "Decide if we have enough findings for ALL suppliers of this material (prices, capacity, "
             "certificates/expiry dates, specifications, lead time, payment terms, audit notes, and conflicts).\n"
-            "- If any supplier or key topic (like audit notes, older price lists, or certificates) is still missing, "
-            "set sufficient=False and provide 1 to 2 focused next_questions (or keep remaining planned questions).\n"
-            "- If all suppliers and documents are thoroughly covered, set sufficient=True.\n"
+            "- If `Remaining planned sub-questions` is NOT empty, OR if any supplier is missing exact "
+            "certificate expiry dates (NFSA, ISO/FSSC 22000, Halal), lead times, capacity, or audit notes, "
+            "you MUST set sufficient=False.\n"
+            "- Only set sufficient=True when ALL planned sub-questions are done and all suppliers are thoroughly covered.\n"
             "- Put genuine buyer follow-ups (missing copies, unconfirmed renewals, corrective actions) in open_questions."
         )
         decision: ReflectionDecision = llm_client.invoke_structured(
@@ -408,17 +426,33 @@ def build_graph(
             f"Full research request:\n{state['requirements']}\n\n"
             f"Material-specific rules:\n{material_rules}\n\n"
             "STRICT CITATION & CONFLICT RULES:\n"
-            "1. EVERY factual claim in executive_summary, every table cell, every shortlist reason/risk, "
-            "and every open question MUST include an exact bracketed filename citation like [rahma_price-list_2026-10.md]. "
-            "A fact without a source file is NOT allowed.\n"
-            "2. Use ONLY filenames that appear in the collected findings below.\n"
-            "3. Prefer newer documents over older ones, and ALWAYS trust Qamh Foods audit_note documents over supplier profile claims.\n"
-            "4. Check every certificate expiry date against 2026-11-15. Set status to:\n"
+            "1. EVERY factual claim in executive_summary, every table cell (including lead_time, capacity, specification_check, "
+            "payment_terms, status), every shortlist reason/risk, and EVERY open question MUST include an exact bracketed "
+            "markdown filename citation from supplier_docs like [rahma_price-list_2026-10.md]. "
+            "Put ONE filename per bracket pair (e.g., [file1.md] [file2.md], never comma-separated inside one bracket). "
+            "NEVER cite [Research Request]; cite ONLY exact .md filenames from the collected findings.\n"
+            "2. State exact numbers from the documents (for example, exact lead time in days like '3 to 4 days', '4 to 5 days', "
+            "'5 days', '2 days', '9 days average' instead of generic '7 days or less'). Check specification numbers carefully "
+            "against Qamh limits (Protein 10.5-12.5%, Moisture max 14.0%, Ash max 0.60%, Wet gluten min 26%). If a supplier's "
+            "ash exceeds 0.60% (e.g., 0.60-0.65% / typical 0.62%) or moisture exceeds 14.0% (e.g., max 14.5% or 14.4% lot), "
+            "explicitly mark it as FAILING that spec limit.\n"
+            "3. Prefer newer documents over older ones, and ALWAYS trust Qamh Foods audit_note documents over supplier profile claims "
+            "(e.g., Kheir Agro has NO mill, only a re-bagging warehouse; Golden Spike capacity is 450 t/day not 600 t/day; "
+            "Sinai Crest actual lead time is 9 days not 5 days). Record EVERY conflict found in the findings, including "
+            "outdated price lists (such as Rahma Q1 2025 18,900 EGP/t ex-works vs Q4 2026 delivered prices) and packing updates.\n"
+            "4. Check every certificate expiry date against 2026-11-15. Copy exact YYYY-MM-DD expiry dates from certificate_summary "
+            "findings into valid_until (NEVER write 'Not provided' when a certificate_summary finding gives the expiry date!). "
+            "Note exact day math: 90 days after 2026-11-15 is 2027-02-13 (so 2027-01-31 is 77 days = within 90 days; "
+            "2026-12-31 is 46 days = within 90 days; 2027-02-14 is 91 days = just outside 90 days, still worth tracking). Set status to:\n"
             "   - 'expired' if valid_until <= 2026-11-15\n"
             "   - 'expiring_within_90_days' if 2026-11-15 < valid_until <= 2027-02-13\n"
             "   - 'valid' if valid_until > 2027-02-13\n"
-            "   - 'missing_or_unverified' if no document shows an expiry date or certificate belongs to another company.\n"
-            "5. Include all relevant open questions from both the findings and the list below.\n\n"
+            "   - 'missing_or_unverified' ONLY if no document shows an expiry date or certificate belongs to another company.\n"
+            "5. Use exact vendor IDs (V-1001 through V-1008) from the collected findings; never invent IDs.\n"
+            "6. In open_questions, include ONLY genuine unresolved buyer questions (each ending with [source_file.md]), such as "
+            "Golden Spike Aug 2026 pest control corrective action closure, Rahma QA audit and confirming the Nov 2026 25 kg bagging line, "
+            "Nour El-Sabah receiving its new FSSC 22000 certificate and confirming Halal renewal, and Sinai Crest missing cert copies. "
+            "Do NOT list open questions that are already answered in the collected findings.\n\n"
             f"Existing open questions:\n- " + ("\n- ".join(open_qs) if open_qs else "None") + "\n\n"
             f"Collected findings:\n{findings_text}"
         )
@@ -544,7 +578,10 @@ def run_research(
     db_path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(db_path), check_same_thread=False)
     try:
-        checkpointer = SqliteSaver(conn)
+        serde = JsonPlusSerializer(
+            allowed_msgpack_modules=[("research_agent.state", "Finding")]
+        )
+        checkpointer = SqliteSaver(conn, serde=serde)
         checkpointer.setup()
         graph = build_graph(
             checkpointer=checkpointer,

@@ -12,6 +12,7 @@ class Finding(BaseModel):
 
     claim: str = Field(description="Concise factual claim directly supported by the chunk.")
     supplier: str = Field(description="Supplier name from the chunk metadata.")
+    vendor_id: str = Field(default="", description="Qamh vendor ID from the chunk metadata, e.g. V-1001.")
     source_file: str = Field(description="Exact markdown filename, e.g. rahma_price-list_2026-10.md.")
     document_date: str = Field(description="Document date in YYYY-MM-DD format.")
     document_type: str = Field(
